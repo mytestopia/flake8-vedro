@@ -1,9 +1,29 @@
 import ast
 import pathlib
-from typing import List, NamedTuple, Optional
+from typing import AbstractSet, List, NamedTuple, Optional, Set
 
 SCENARIOS_FOLDER = 'scenarios'
 SCENARIO_CLASS_NAME = 'Scenario'
+DEFAULT_VEDRO_SCENARIO_BASES = frozenset({'vedro.Scenario'})
+
+
+def vedro_scenario_bases(module: ast.Module) -> Set[str]:
+    bases = set(DEFAULT_VEDRO_SCENARIO_BASES)
+    for node in module.body:
+        if isinstance(node, ast.Import):
+            bases.update(f'{alias.asname or alias.name}.Scenario' for alias in node.names if alias.name == 'vedro')
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module == 'vedro':
+            bases.update(alias.asname or alias.name for alias in node.names if alias.name == 'Scenario')
+    return bases
+
+
+def has_vedro_scenario_base(node: ast.ClassDef, bases: AbstractSet[str]) -> bool:
+    return any(ast.unparse(base) in bases for base in node.bases)
+
+
+def is_scenario_class(node: ast.ClassDef, bases: AbstractSet[str]) -> bool:
+    # Keep checking a class called Scenario so VDR102 can report an invalid base.
+    return node.name == SCENARIO_CLASS_NAME or has_vedro_scenario_base(node, bases)
 
 
 class Subject(NamedTuple):

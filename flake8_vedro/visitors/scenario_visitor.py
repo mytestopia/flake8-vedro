@@ -1,8 +1,12 @@
 import ast
-from typing import List, Optional, Type
+from typing import AbstractSet, List, Optional, Type
 
 from flake8_vedro.abstract_checkers import ScenarioChecker, ScenarioHelper, StepsChecker
-from flake8_vedro.abstract_checkers.scenario_helper import SCENARIO_CLASS_NAME
+from flake8_vedro.abstract_checkers.scenario_helper import (
+    DEFAULT_VEDRO_SCENARIO_BASES,
+    is_scenario_class,
+    vedro_scenario_bases,
+)
 from flake8_vedro.config import Config
 from flake8_vedro.types import FuncType
 from flake8_vedro.visitors._visitor_with_filename import VisitorWithFilename
@@ -11,11 +15,12 @@ from flake8_vedro.visitors._visitor_with_filename import VisitorWithFilename
 class Context:
     def __init__(self, steps: List[FuncType], scenario_node: ast.ClassDef,
                  import_from_nodes: List[ast.ImportFrom],
-                 filename: str):
+                 filename: str, scenario_bases: AbstractSet[str] = DEFAULT_VEDRO_SCENARIO_BASES):
         self.steps = steps
         self.scenario_node = scenario_node
         self.import_from_nodes = import_from_nodes
         self.filename = filename
+        self.scenario_bases = scenario_bases
 
 
 class ScenarioVisitor(VisitorWithFilename):
@@ -27,6 +32,7 @@ class ScenarioVisitor(VisitorWithFilename):
                  filename: Optional[str] = None) -> None:
         super().__init__(config, filename)
         self.import_from_nodes = []
+        self.scenario_bases: AbstractSet[str] = DEFAULT_VEDRO_SCENARIO_BASES
 
     @property
     def config(self):
@@ -48,17 +54,22 @@ class ScenarioVisitor(VisitorWithFilename):
         """
         self.import_from_nodes.append(node)
 
+    def visit_Module(self, node: ast.Module):
+        self.scenario_bases = vedro_scenario_bases(node)
+        self.generic_visit(node)
+
     @classmethod
     def deregister_all(cls):
         cls.steps_checkers = []
         cls.scenarios_checkers = []
 
     def visit_ClassDef(self, node: ast.ClassDef):
-        if node.name == SCENARIO_CLASS_NAME:
+        if is_scenario_class(node, self.scenario_bases):
             context = Context(steps=ScenarioHelper().get_all_steps(node),
                               scenario_node=node,
                               import_from_nodes=self.import_from_nodes,
-                              filename=self.filename)
+                              filename=self.filename,
+                              scenario_bases=self.scenario_bases)
             try:
                 for checker in self.steps_checkers:
                     self.errors.extend(checker.check_steps(context, self.config))
