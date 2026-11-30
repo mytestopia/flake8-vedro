@@ -85,6 +85,43 @@ def test_duplicate_subject_in_named_scenarios(scenarios_tree):
     _assert_error(b, CONFIG, first_file='scenarios/a.py', first_lineno=5)
 
 
+def test_named_scenarios_with_same_subject_in_one_file(scenarios_tree):
+    path = _write(scenarios_tree / 'scenarios/a.py', '''
+    from vedro import Scenario
+
+    class RegisterAdmin(Scenario):
+        subject = 'register user'
+
+    class RegisterGuest(Scenario):
+        subject = 'register user'
+    ''')
+    errors = _errors(path, CONFIG)
+    expected = SubjectDuplicatedAcrossScenarios.formatted_message(first_file='scenarios/a.py', first_lineno=5)
+    assert [(type(error), error.lineno, error.message) for error in errors] == [
+        (SubjectDuplicatedAcrossScenarios, 8, expected),
+    ]
+
+
+def test_redefined_scenario_is_not_the_first_subject(scenarios_tree):
+    a = _write(scenarios_tree / 'scenarios/a.py', '''
+    from vedro import Scenario
+
+    class Register(Scenario):
+        subject = 'register admin'
+
+    class Register(Scenario):
+        subject = 'register guest'
+    ''')
+    b = _write(scenarios_tree / 'scenarios/b.py', '''
+    from vedro import Scenario
+
+    class RegisterAdmin(Scenario):
+        subject = 'register admin'
+    ''')
+    _assert_not_error(a, CONFIG)
+    _assert_not_error(b, CONFIG)
+
+
 def test_first_subject_by_sorted_path_is_not_reported(scenarios_tree):
     b = _create_scenario(scenarios_tree, 'scenarios/b.py', 'register user')
     a = _create_scenario(scenarios_tree, 'scenarios/a.py', 'register user')
