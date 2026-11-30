@@ -68,6 +68,23 @@ def test_duplicated_subject(scenarios_tree):
     _assert_error(b, CONFIG, first_file='scenarios/a.py', first_lineno=3)
 
 
+def test_duplicate_subject_in_named_scenarios(scenarios_tree):
+    a = _write(scenarios_tree / 'scenarios/a.py', '''
+    import vedro as vd
+
+    class FirstExample(vd.Scenario):
+        subject = 'register user'
+    ''')
+    b = _write(scenarios_tree / 'scenarios/b.py', '''
+    from vedro import Scenario as VedroScenario
+
+    class SecondExample(VedroScenario):
+        subject = 'register user'
+    ''')
+    _assert_not_error(a, CONFIG)
+    _assert_error(b, CONFIG, first_file='scenarios/a.py', first_lineno=5)
+
+
 def test_first_subject_by_sorted_path_is_not_reported(scenarios_tree):
     b = _create_scenario(scenarios_tree, 'scenarios/b.py', 'register user')
     a = _create_scenario(scenarios_tree, 'scenarios/a.py', 'register user')

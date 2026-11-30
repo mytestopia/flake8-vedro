@@ -3,13 +3,14 @@ import os
 import pathlib
 import re
 import string
-from typing import Dict, Iterator, List, NamedTuple, Optional
+from typing import AbstractSet, Dict, Iterator, List, NamedTuple, Optional
 
 from flake8_vedro.abstract_checkers.scenario_helper import (
-    SCENARIO_CLASS_NAME,
     SCENARIOS_FOLDER,
     ScenarioHelper,
     Subject,
+    is_scenario_class,
+    vedro_scenario_bases,
 )
 
 
@@ -55,7 +56,7 @@ class SubjectsMap:
         Return the first occurrence of subject if the scenario in filename is not the first one
         """
         occurrences = self._occurrences.get(subject.value)
-        # vedro runs only the last Scenario of a module, so a file is one scenario
+        # This rule reports duplicates across files.
         if not occurrences or occurrences[0].path == os.path.relpath(filename):
             return None
         return occurrences[0]
@@ -94,20 +95,20 @@ def _subjects_in_file(path: str) -> List[Subject]:
         return []
 
     found = []
-    for class_node in _find_scenario_nodes(tree):
+    for class_node in _find_scenario_nodes(tree, vedro_scenario_bases(tree)):
         subject = ScenarioHelper().get_subject(class_node)
         if subject is not None and subject.value is not None and is_comparable_subject(subject.value):
             found.append(subject)
     return found
 
 
-def _find_scenario_nodes(node: ast.AST) -> Iterator[ast.ClassDef]:
+def _find_scenario_nodes(node: ast.AST, bases: AbstractSet[str]) -> Iterator[ast.ClassDef]:
     """
     Return the same Scenario classes that ScenarioVisitor visits (it doesn't go inside classes)
     """
     for child in ast.iter_child_nodes(node):
         if isinstance(child, ast.ClassDef):
-            if child.name == SCENARIO_CLASS_NAME:
+            if is_scenario_class(child, bases):
                 yield child
         else:
-            yield from _find_scenario_nodes(child)
+            yield from _find_scenario_nodes(child, bases)
