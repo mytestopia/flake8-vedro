@@ -109,6 +109,12 @@ class VedroScenarioStylePlugin(PluginWithFilename):
             parse_from_config=True,
             help='Regex pattern for ticket IDs in vedro.skip reasons, enables rule VDR111',
         )
+        option_manager.add_option(
+            '--non-http-interfaces-list',
+            comma_separated_list=True,
+            parse_from_config=True,
+            help='List of interfaces without a status code, e.g. gRPC or Kafka (rule VDR315)',
+        )
 
     @classmethod
     def parse_options_to_config(
@@ -123,7 +129,8 @@ class VedroScenarioStylePlugin(PluginWithFilename):
             allow_unused_with_block_attributes=str_to_bool(options.allow_unused_with_block_attributes),
             ignore_variables_pattern=cls.parse_ignore_variables_pattern(options.ignore_variables_pattern),
             allow_ifs_in_steps=cls.parse_allow_ifs_in_steps(options.allow_ifs_in_steps),
-            skip_ticket_pattern=cls.parse_skip_ticket_pattern(options.skip_ticket_pattern)
+            skip_ticket_pattern=cls.parse_skip_ticket_pattern(options.skip_ticket_pattern),
+            non_http_interfaces_list=options.non_http_interfaces_list
         )
 
     @staticmethod

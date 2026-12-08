@@ -30,6 +30,7 @@ allow_unused_with_block_attributes = False  # VDR313
 ignore_variables_pattern = ^(log|history).*  # VDR313
 allow_ifs_in_steps = init,given  # VDR314
 skip_ticket_pattern = [A-Z][A-Z0-9]+-\d+  # VDR111
+non_http_interfaces_list = ChatGrpcApi,KafkaApi  # VDR315
 ```
 
 ## Rules
@@ -64,6 +65,7 @@ skip_ticket_pattern = [A-Z][A-Z0-9]+-\d+  # VDR111
 13. [VDR312. Scope variables should not be partially redefined](./flake8_vedro/rules/VDR312.md)
 14. [VDR313. Scope variables should not be left unused](./flake8_vedro/rules/VDR313.md)
 15. [VDR314. Steps should not have branching](./flake8_vedro/rules/VDR314.md)
+16. [VDR315. API response status code should be asserted](./flake8_vedro/rules/VDR315.md)
 
 
 ###  Contexts Rules
