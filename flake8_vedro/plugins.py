@@ -103,6 +103,13 @@ class VedroScenarioStylePlugin(PluginWithFilename):
             help='List of steps where branching is allowed: init, given, when, then (rule VDR314)',
         )
         option_manager.add_option(
+            '--skip-ticket-pattern',
+            default=None,
+            type=str,
+            parse_from_config=True,
+            help='Regex pattern for ticket IDs in vedro.skip reasons, enables rule VDR111',
+        )
+        option_manager.add_option(
             '--non-http-interfaces-list',
             comma_separated_list=True,
             parse_from_config=True,
@@ -122,21 +129,23 @@ class VedroScenarioStylePlugin(PluginWithFilename):
             allow_unused_with_block_attributes=str_to_bool(options.allow_unused_with_block_attributes),
             ignore_variables_pattern=cls.parse_ignore_variables_pattern(options.ignore_variables_pattern),
             allow_ifs_in_steps=cls.parse_allow_ifs_in_steps(options.allow_ifs_in_steps),
+            skip_ticket_pattern=cls.parse_skip_ticket_pattern(options.skip_ticket_pattern),
             non_http_interfaces_list=options.non_http_interfaces_list
         )
 
-    @classmethod
-    def parse_ignore_variables_pattern(cls, ignore_variables_pattern: str | None) -> re.Pattern | None:
-        if ignore_variables_pattern is None:
-            return ignore_variables_pattern
+    @staticmethod
+    def _parse_pattern(pattern: str | None, option_name: str) -> re.Pattern | None:
+        if pattern is None:
+            return pattern
 
         try:
-            return re.compile(ignore_variables_pattern)
+            return re.compile(pattern)
         except re.error as e:
-            raise ValueError(
-                f"Invalid regex pattern for --ignore-variables-pattern: "
-                f"'{ignore_variables_pattern}' ({e})"
-            )
+            raise ValueError(f"Invalid regex pattern for {option_name}: '{pattern}' ({e})")
+
+    @classmethod
+    def parse_ignore_variables_pattern(cls, ignore_variables_pattern: str | None) -> re.Pattern | None:
+        return cls._parse_pattern(ignore_variables_pattern, '--ignore-variables-pattern')
 
     @classmethod
     def parse_allow_ifs_in_steps(cls, allow_ifs_in_steps: list[str] | None) -> tuple | None:
@@ -155,3 +164,7 @@ class VedroScenarioStylePlugin(PluginWithFilename):
             allowed_step_prefixes.extend(prefix_map[step_key.strip()])
 
         return tuple(allowed_step_prefixes)
+
+    @classmethod
+    def parse_skip_ticket_pattern(cls, skip_ticket_pattern: str | None) -> re.Pattern | None:
+        return cls._parse_pattern(skip_ticket_pattern, '--skip-ticket-pattern')
