@@ -6,6 +6,7 @@ from typing import Callable, List, Optional
 from flake8.options.manager import OptionManager
 from flake8_plugin_utils import Plugin, Visitor
 
+from flake8_vedro.helpers.subject_scanner import SubjectsMap
 from flake8_vedro.visitors import ContextVisitor, ScenarioVisitor
 
 from .config import Config
@@ -120,6 +121,8 @@ class VedroScenarioStylePlugin(PluginWithFilename):
     def parse_options_to_config(
         cls, option_manager: OptionManager, options: argparse.Namespace, args: List[str]
     ) -> Config:
+        # Flake8 may be invoked again in the same interpreter after files change.
+        SubjectsMap.clear_cache()
         return Config(
             is_context_assert_optional=str_to_bool(options.is_context_assert_optional),
             max_params_count=options.scenario_params_max_count,

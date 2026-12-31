@@ -33,44 +33,58 @@ class Occurrence(NamedTuple):
 
 class SubjectsMap:
     """
-    Subjects of all scenarios in a scenarios folder, built once per process
+    Index each scenarios folder once per Flake8 worker and run.
     """
 
-    _cache: Optional['SubjectsMap'] = None
+    _cache: Dict[str, 'SubjectsMap'] = {}
 
     def __init__(self, root: str) -> None:
-        self._occurrences, self._shadowed = _scan(root)
+        self._occurrences, self._shadowed = _scan(os.path.abspath(root))
 
     @classmethod
     def for_root(cls, root: str) -> 'SubjectsMap':
-        if cls._cache is None:
-            cls._cache = cls(root)
-        return cls._cache
+        root = os.path.abspath(root)
+        if root not in cls._cache:
+            cls._cache[root] = cls(root)
+        return cls._cache[root]
 
     @classmethod
     def clear_cache(cls) -> None:
-        cls._cache = None
+        cls._cache.clear()
 
     def find_duplicate_original(self, filename: str, subject: Subject) -> Optional[Occurrence]:
         """
         Return the first occurrence if this subject belongs to a later scenario
         """
+        if subject.value is None:
+            return None
         occurrences = self._occurrences.get(subject.value)
-        current = Occurrence(os.path.relpath(filename), subject.lineno)
-        if not occurrences or current == occurrences[0] or current in self._shadowed:
+        if not occurrences:
             return None
-        if current.path == occurrences[0].path and current not in occurrences:
+        original = occurrences[0]
+        current = Occurrence(os.path.abspath(filename), subject.lineno)
+        if current == original or current in self._shadowed:
             return None
-        return occurrences[0]
+        if current.path == original.path and current not in occurrences:
+            return None
+        # A caller may have changed directories since this root was indexed.
+        return Occurrence(_relative_to_cwd(original.path), original.lineno)
+
+
+def _relative_to_cwd(path: str) -> str:
+    try:
+        return os.path.relpath(path)
+    except ValueError:  # Paths on different Windows drives have no relative form.
+        return path
 
 
 def find_scenarios_root(filename: str) -> Optional[str]:
     """
-    Return the outermost scenarios folder containing filename, relative to cwd
+    Return the outermost scenarios folder containing filename, relative to cwd when possible
     """
     path = pathlib.Path(os.path.abspath(filename))
     roots = [parent for parent in path.parents if parent.name == SCENARIOS_FOLDER]
-    return os.path.relpath(roots[-1]) if roots else None
+    return _relative_to_cwd(str(roots[-1])) if roots else None
 
 
 def _scan(root: str) -> Tuple[Dict[str, List[Occurrence]], Set[Occurrence]]:
@@ -81,8 +95,10 @@ def _scan(root: str) -> Tuple[Dict[str, List[Occurrence]], Set[Occurrence]]:
         for name in filenames:
             if not name.endswith('.py'):
                 continue
-            path = os.path.relpath(os.path.join(dirpath, name))
+            path = os.path.join(dirpath, name)
             for subject, is_shadowed in _subjects_in_file(path):
+                if subject.value is None or not is_comparable_subject(subject.value):
+                    continue
                 occurrence = Occurrence(path, subject.lineno)
                 if is_shadowed:
                     shadowed.add(occurrence)
@@ -90,7 +106,7 @@ def _scan(root: str) -> Tuple[Dict[str, List[Occurrence]], Set[Occurrence]]:
                     result.setdefault(subject.value, []).append(occurrence)
 
     for occurrences in result.values():
-        occurrences.sort(key=lambda occurrence: (os.path.abspath(occurrence.path), occurrence.lineno))
+        occurrences.sort()
     return result, shadowed
 
 
@@ -104,7 +120,7 @@ def _subjects_in_file(path: str) -> List[Tuple[Subject, bool]]:
     found = []
     for class_node, is_shadowed in _find_scenario_nodes(tree, vedro_scenario_bases(tree)):
         subject = ScenarioHelper().get_subject(class_node)
-        if subject is not None and subject.value is not None and is_comparable_subject(subject.value):
+        if subject is not None:
             found.append((subject, is_shadowed))
     return found
 

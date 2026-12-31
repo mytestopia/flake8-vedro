@@ -1,11 +1,15 @@
 import ast
+import os
 import textwrap
+from unittest.mock import patch
 
 import pytest
+from flake8.options.manager import OptionManager
 
 from flake8_vedro.config import DefaultConfig
 from flake8_vedro.errors import SubjectDuplicatedAcrossScenarios
 from flake8_vedro.helpers.subject_scanner import SubjectsMap
+from flake8_vedro.plugins import VedroScenarioStylePlugin
 from flake8_vedro.visitors import ScenarioVisitor
 from flake8_vedro.visitors.scenario_checkers import DuplicateSubjectChecker
 
@@ -40,12 +44,14 @@ def _errors(path, config):
     return visitor.errors
 
 
-def _assert_error(path, config, **message_kwargs):
+def _assert_error(path, config, first_file, first_lineno):
     errors = _errors(path, config)
     assert len(errors) == 1, f'expected one error in {path}, got {[e.message for e in errors]}'
     error = errors[0]
     assert isinstance(error, SubjectDuplicatedAcrossScenarios)
-    expected = SubjectDuplicatedAcrossScenarios.formatted_message(**message_kwargs)
+    expected = SubjectDuplicatedAcrossScenarios.formatted_message(
+        first_file=os.path.normpath(first_file), first_lineno=first_lineno,
+    )
     assert error.message == expected, f'Expected "{expected}", got "{error.message}"'
 
 
@@ -96,7 +102,9 @@ def test_named_scenarios_with_same_subject_in_one_file(scenarios_tree):
         subject = 'register user'
     ''')
     errors = _errors(path, CONFIG)
-    expected = SubjectDuplicatedAcrossScenarios.formatted_message(first_file='scenarios/a.py', first_lineno=5)
+    expected = SubjectDuplicatedAcrossScenarios.formatted_message(
+        first_file=os.path.normpath('scenarios/a.py'), first_lineno=5,
+    )
     assert [(type(error), error.lineno, error.message) for error in errors] == [
         (SubjectDuplicatedAcrossScenarios, 8, expected),
     ]
@@ -210,6 +218,65 @@ def test_run_from_repository_root(scenarios_tree):
     b = _create_scenario(scenarios_tree, 'tests/e2e/scenarios/b.py', 'register user')
     _assert_not_error(a, CONFIG)
     _assert_error(b, CONFIG, first_file='tests/e2e/scenarios/a.py', first_lineno=3)
+
+
+def test_same_subject_in_separate_projects_is_not_a_duplicate(scenarios_tree):
+    a = _create_scenario(scenarios_tree, 'app/scenarios/a.py', 'register user')
+    b = _create_scenario(scenarios_tree, 'api/scenarios/b.py', 'register user')
+    _assert_not_error(a, CONFIG)
+    _assert_not_error(b, CONFIG)
+
+
+def test_interleaved_projects_report_their_own_first_occurrence(scenarios_tree):
+    _create_scenario(scenarios_tree, 'app/scenarios/a.py', 'register user')
+    app = _create_scenario(scenarios_tree, 'app/scenarios/b.py', 'register user')
+    _create_scenario(scenarios_tree, 'api/scenarios/a.py', 'login user')
+    api = _create_scenario(scenarios_tree, 'api/scenarios/b.py', 'login user')
+
+    _assert_error(app, CONFIG, first_file='app/scenarios/a.py', first_lineno=3)
+    _assert_error(api, CONFIG, first_file='api/scenarios/a.py', first_lineno=3)
+    _assert_error(app, CONFIG, first_file='app/scenarios/a.py', first_lineno=3)
+
+
+def test_relative_roots_resolve_from_current_directory(scenarios_tree, monkeypatch):
+    _create_scenario(scenarios_tree, 'app/scenarios/a.py', 'register user')
+    app = _create_scenario(scenarios_tree, 'app/scenarios/b.py', 'register user')
+    api = _create_scenario(scenarios_tree, 'api/scenarios/b.py', 'register user')
+
+    monkeypatch.chdir(scenarios_tree / 'app')
+    _assert_error(app, CONFIG, first_file='scenarios/a.py', first_lineno=3)
+    app_index = SubjectsMap.for_root('scenarios')
+    monkeypatch.chdir(scenarios_tree / 'api')
+    _assert_not_error(api, CONFIG)
+    monkeypatch.chdir(scenarios_tree)
+    _assert_error(app, CONFIG, first_file='app/scenarios/a.py', first_lineno=3)
+    assert SubjectsMap.for_root('app/scenarios') is app_index
+
+
+def test_nested_scenarios_still_belong_to_outermost_root(scenarios_tree):
+    _create_scenario(scenarios_tree, 'scenarios/a.py', 'register user')
+    b = _create_scenario(scenarios_tree, 'scenarios/group/scenarios/b.py', 'register user')
+    _assert_error(b, CONFIG, first_file='scenarios/a.py', first_lineno=3)
+
+
+def test_project_on_another_drive_reports_an_absolute_path(scenarios_tree):
+    a = _create_scenario(scenarios_tree, 'scenarios/a.py', 'register user')
+    b = _create_scenario(scenarios_tree, 'scenarios/b.py', 'register user')
+    with patch('os.path.relpath', side_effect=ValueError('different drives')):
+        _assert_error(b, CONFIG, first_file=str(a), first_lineno=3)
+
+
+def test_new_flake8_run_picks_up_subject_changes(scenarios_tree):
+    manager = OptionManager(version='', plugin_versions='', parents=[], formatter_names=[])
+    VedroScenarioStylePlugin.add_options(manager)
+    _create_scenario(scenarios_tree, 'scenarios/a.py', 'register user')
+    b = _create_scenario(scenarios_tree, 'scenarios/b.py', 'register user')
+    config = VedroScenarioStylePlugin.parse_options_to_config(manager, manager.parse_args([]), [])
+    _assert_error(b, config, first_file='scenarios/a.py', first_lineno=3)
+
+    _create_scenario(scenarios_tree, 'scenarios/a.py', 'login user')
+    config = VedroScenarioStylePlugin.parse_options_to_config(manager, manager.parse_args([]), [])
+    _assert_not_error(b, config)
 
 
 @pytest.mark.parametrize(('cwd', 'first_file'), [
